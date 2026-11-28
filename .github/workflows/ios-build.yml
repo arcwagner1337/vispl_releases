@@ -7,6 +7,11 @@ on:
         type: choice
         options: [bundled, dev]
         default: bundled
+      flavor:
+        description: 'Сборка (admin — с админ-секцией и «ОТПРАВИТЬ ЛОГИ»; в dev на ПК тогда npm run dev:tauri:admin)'
+        type: choice
+        options: [admin, normal]
+        default: admin
 
 permissions:
   contents: read
@@ -58,14 +63,17 @@ jobs:
       # поднимает только сам `tauri ios build`. Теперь — он, с --no-sign
       # (без подписи, .ipa упаковывает сам). Фронт собирает его
       # beforeBuildCommand; в dev фронт с ПК (--config).
+      # [ios-логи] + flavor: admin → tauri.admin.conf.json (фронт с --mode admin).
       - name: tauri ios build (unsigned)
         run: |
+          cfg=()
+          if [ "${{ inputs.flavor }}" = "admin" ]; then cfg+=(--config src-tauri/tauri.admin.conf.json); fi
           if [ "${{ inputs.mode }}" = "dev" ]; then
             jq . src-tauri/tauri.ios-dev.conf.json
-            npx tauri ios build --ci --no-sign --config src-tauri/tauri.ios-dev.conf.json
-          else
-            npx tauri ios build --ci --no-sign
+            cfg+=(--config src-tauri/tauri.ios-dev.conf.json)
           fi
+          echo "configs: ${cfg[*]:-нет}"
+          npx tauri ios build --ci --no-sign "${cfg[@]}"
 
       - name: Pack .ipa
         run: |
@@ -73,12 +81,12 @@ jobs:
           test -n "$ipa" || { echo "не нашёл .ipa"; find src-tauri/gen/apple/build -maxdepth 3; exit 1; }
           echo "ipa: $ipa"
           mkdir -p "$RUNNER_TEMP/ipa"
-          cp "$ipa" "$RUNNER_TEMP/ipa/vispl-${{ inputs.mode }}.ipa"
+          cp "$ipa" "$RUNNER_TEMP/ipa/vispl-${{ inputs.mode }}-${{ inputs.flavor }}.ipa"
           ls -lh "$RUNNER_TEMP/ipa"
 
       - name: Upload .ipa
         uses: actions/upload-artifact@v4
         with:
-          name: vispl-ios-${{ inputs.mode }}
-          path: ${{ runner.temp }}/ipa/vispl-${{ inputs.mode }}.ipa
+          name: vispl-ios-${{ inputs.mode }}-${{ inputs.flavor }}
+          path: ${{ runner.temp }}/ipa/vispl-${{ inputs.mode }}-${{ inputs.flavor }}.ipa
           retention-days: 3
