@@ -53,38 +53,27 @@ jobs:
           workspaces: src/testVispl/src-tauri -> target
           key: ios
 
-      - name: Build frontend (bundled)
-        if: inputs.mode == 'bundled'
-        run: npm run build:tauri
-
-      - name: Use dev frontend (dev)
-        if: inputs.mode == 'dev'
+      # Было: свой xcodebuild с CODE_SIGNING_ALLOWED=NO — фаза «Build Rust Code»
+      # (tauri ios xcode-script) падала: ей нужен сервер настроек, который
+      # поднимает только сам `tauri ios build`. Теперь — он, с --no-sign
+      # (без подписи, .ipa упаковывает сам). Фронт собирает его
+      # beforeBuildCommand; в dev фронт с ПК (--config).
+      - name: tauri ios build (unsigned)
         run: |
-          # Tauri (CLI и build.rs) подмешивает TAURI_CONFIG поверх tauri.conf.json.
-          echo "TAURI_CONFIG=$(jq -c . src-tauri/tauri.ios-dev.conf.json)" >> "$GITHUB_ENV"
-          jq . src-tauri/tauri.ios-dev.conf.json
-
-      - name: xcodebuild (unsigned)
-        run: |
-          mkdir -p src-tauri/gen/apple/assets
-          xcodebuild \
-            -project src-tauri/gen/apple/app.xcodeproj \
-            -scheme app_iOS \
-            -configuration release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build
+          if [ "${{ inputs.mode }}" = "dev" ]; then
+            jq . src-tauri/tauri.ios-dev.conf.json
+            npx tauri ios build --ci --no-sign --config src-tauri/tauri.ios-dev.conf.json
+          else
+            npx tauri ios build --ci --no-sign
+          fi
 
       - name: Pack .ipa
         run: |
-          app=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -name '*.app' -type d | head -1)
-          test -n "$app" || { echo "не нашёл .app"; exit 1; }
-          echo "app: $app"
-          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
-          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "vispl-${{ inputs.mode }}.ipa" Payload)
+          ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -1)
+          test -n "$ipa" || { echo "не нашёл .ipa"; find src-tauri/gen/apple/build -maxdepth 3; exit 1; }
+          echo "ipa: $ipa"
+          mkdir -p "$RUNNER_TEMP/ipa"
+          cp "$ipa" "$RUNNER_TEMP/ipa/vispl-${{ inputs.mode }}.ipa"
           ls -lh "$RUNNER_TEMP/ipa"
 
       - name: Upload .ipa
