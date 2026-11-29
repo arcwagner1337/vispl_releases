@@ -65,6 +65,8 @@ jobs:
       # beforeBuildCommand; в dev фронт с ПК (--config).
       # [ios-логи] + flavor: admin → tauri.admin.conf.json (фронт с --mode admin).
       - name: tauri ios build (unsigned)
+        env:
+          VITE_BUILD_ID: ${{ github.run_number }} # номер сборки в журнал ([ios-старт])
         run: |
           cfg=()
           if [ "${{ inputs.flavor }}" = "admin" ]; then cfg+=(--config src-tauri/tauri.admin.conf.json); fi
