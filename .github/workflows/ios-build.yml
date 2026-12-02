@@ -16,12 +16,20 @@ on:
         description: 'Ветка или коммит dz_player (по умолчанию main)'
         type: string
         default: main
+      release_tag:
+        description: 'Прикрепить vispl.ipa к релизу с этим тегом (пусто — не публиковать; только normal + bundled)'
+        type: string
+        default: ''
 
+# contents: write — прикрепить ipa к релизу этого репо (release_tag).
+# Было: contents: read
 permissions:
-  contents: read
+  contents: write
 
+# Релизная сборка (по тегу из dz_player) — своя группа, чтобы ручной запуск
+# её не отменил. Было: group: ios-build
 concurrency:
-  group: ios-build
+  group: ios-build-${{ inputs.release_tag != '' && 'release' || 'manual' }}
   cancel-in-progress: true
 
 jobs:
@@ -96,4 +104,24 @@ jobs:
         with:
           name: vispl-ios-${{ inputs.mode }}-${{ inputs.flavor }}
           path: ${{ runner.temp }}/ipa/vispl-${{ inputs.mode }}-${{ inputs.flavor }}.ipa
-          retention-days: 3
+          # admin — день (артефакты публичного репо скачать может любой). Было: retention-days: 3
+          retention-days: ${{ inputs.flavor == 'admin' && 1 || 3 }}
+
+      # Релиз: по тегу из dz_player (build.yml → publish-public запускает этот
+      # workflow) или вручную с release_tag. Имя постоянное — ссылка
+      # releases/latest/download/vispl.ipa всегда ведёт на свежий.
+      - name: Publish vispl.ipa to release
+        if: inputs.release_tag != '' && inputs.flavor == 'normal' && inputs.mode == 'bundled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          SRC: ${{ runner.temp }}/ipa/vispl-${{ inputs.mode }}-${{ inputs.flavor }}.ipa
+        run: |
+          cp "$SRC" "$RUNNER_TEMP/ipa/vispl.ipa"
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null || { echo "::error::релиза $TAG нет"; exit 1; }
+          gh release upload "$TAG" "$RUNNER_TEMP/ipa/vispl.ipa" --clobber -R "$GITHUB_REPOSITORY"
+          echo "vispl.ipa → релиз $TAG"
+
+      - name: release_tag ignored
+        if: inputs.release_tag != '' && !(inputs.flavor == 'normal' && inputs.mode == 'bundled')
+        run: echo "::warning::release_tag задан, но сборка не normal + bundled — в релиз не кладу"
