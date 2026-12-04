@@ -122,6 +122,35 @@ jobs:
           gh release upload "$TAG" "$RUNNER_TEMP/ipa/vispl.ipa" --clobber -R "$GITHUB_REPOSITORY"
           echo "vispl.ipa → релиз $TAG"
 
+          # [ТЕСТ ios-обновлялка] SideStore «Install from URL» (и ссылка
+          # sidestore://install?url=…) ждёт, что имя файла = bundle ID, иначе
+          # «bundle ID does not match the one specified by the source». Кладём
+          # копию <bundle id>.ipa и только теперь дописываем ios в latest.json —
+          # пока ipa не лежит в релизе, приложение не предложит обновиться.
+          BUNDLE_ID=$(unzip -p "$SRC" 'Payload/*.app/Info.plist' > "$RUNNER_TEMP/Info.plist" \
+            && plutil -extract CFBundleIdentifier raw -o - "$RUNNER_TEMP/Info.plist")
+          [ -n "$BUNDLE_ID" ] || { echo "::error::bundle ID из ipa не прочитался"; exit 1; }
+          IOS_NAME="$BUNDLE_ID.ipa"
+          cp "$SRC" "$RUNNER_TEMP/ipa/$IOS_NAME"
+          gh release upload "$TAG" "$RUNNER_TEMP/ipa/$IOS_NAME" --clobber -R "$GITHUB_REPOSITORY"
+          echo "$IOS_NAME → релиз $TAG"
+
+          mkdir -p "$RUNNER_TEMP/latest"
+          if gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p latest.json -D "$RUNNER_TEMP/latest"; then
+            SHA=$(shasum -a 256 "$SRC" | cut -d' ' -f1)
+            SIZE=$(stat -f%z "$SRC")
+            URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$IOS_NAME"
+            jq --arg url "$URL" --arg sha "$SHA" --argjson size "$SIZE" \
+              '.ios = {url: $url, sha256: $sha, size: $size}' \
+              "$RUNNER_TEMP/latest/latest.json" > "$RUNNER_TEMP/latest/new.json"
+            mv "$RUNNER_TEMP/latest/new.json" "$RUNNER_TEMP/latest/latest.json"
+            cat "$RUNNER_TEMP/latest/latest.json"
+            gh release upload "$TAG" "$RUNNER_TEMP/latest/latest.json" --clobber -R "$GITHUB_REPOSITORY"
+            echo "latest.json: + ios"
+          else
+            echo "::warning::в релизе $TAG нет latest.json — ios не дописан, обновлялка на iOS этот релиз не увидит"
+          fi
+
       - name: release_tag ignored
         if: inputs.release_tag != '' && !(inputs.flavor == 'normal' && inputs.mode == 'bundled')
         run: echo "::warning::release_tag задан, но сборка не normal + bundled — в релиз не кладу"
