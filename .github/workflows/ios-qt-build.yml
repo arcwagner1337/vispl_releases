@@ -1,0 +1,135 @@
+# [ТЕСТ qt-ios-сборка] Эксперимент: Qt-версия (dz_player/qtui) под iOS — .ipa без подписи.
+# Ядро (newServer, VISPL_EMBEDDED) собирается отдельно, Makefiles, теми же флагами, что было
+# у Tauri (src-tauri/build.rs → build_ios); потом qtui через Xcode линкуется с готовым ядром
+# (-DVISPL_CORE_PREBUILT). Файл ipa = bundle id (com.arcwagner.visplqt.ipa) — для SideStore.
+# Только артефакт сборки, в релизы не идёт.
+name: iOS Qt — сборка .ipa (эксперимент, без подписи)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Ветка или коммит dz_player'
+        type: string
+        default: main
+      runner:
+        description: 'Раннер (Qt 6.5.3 — лучше с Xcode 15)'
+        type: string
+        default: macos-14
+      xcode:
+        description: 'Версия Xcode (папка /Applications/Xcode_<версия>.app; нет — остаётся по умолчанию)'
+        type: string
+        default: '15.4'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-qt-build
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: 6.5.3
+  IOS_MIN: '15.0'
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout dz_player
+        uses: actions/checkout@v4
+        with:
+          repository: arcwagner1337/dz_player
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.DZ_PLAYER_DEPLOY_KEY }}
+          persist-credentials: false
+          path: src
+
+      - name: Select Xcode
+        run: |
+          app="/Applications/Xcode_${{ inputs.xcode }}.app"
+          if [ -d "$app" ]; then sudo xcode-select -s "$app"; else
+            echo "::warning::нет $app — остаётся Xcode по умолчанию. Есть:"; ls -d /Applications/Xcode*.app
+          fi
+          xcodebuild -version
+
+      # ── ядро под iOS (arm64, устройство) ──
+      - name: Cache core
+        id: core-cache
+        uses: actions/cache@v4
+        with:
+          path: core
+          key: ios-core-${{ inputs.xcode }}-${{ hashFiles('src/newServer/**') }}
+
+      - name: Build core (vispl_core + curl/nghttp2/mbedtls)
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        run: |
+          cmake -S src/newServer -B core \
+            -DVISPL_EMBEDDED=ON -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=$IOS_MIN -DCMAKE_OSX_SYSROOT=iphoneos
+          cmake --build core --target vispl_core -j4
+
+      - name: Check core libs
+        run: ls -l core/libvispl_core.a core/deps/lib/*.a
+
+      # ── Qt 6.5.3: iOS + хостовый macOS (qt-cmake для iOS без него не работает) ──
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-${{ env.QT_VERSION }}-ios-mac
+
+      - name: Setup Python (aqtinstall)
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: |
+          pip install aqtinstall
+          aqt install-qt mac desktop $QT_VERSION clang_64 -O "$RUNNER_TEMP/Qt"
+          aqt install-qt mac ios $QT_VERSION ios -O "$RUNNER_TEMP/Qt"
+
+      - name: Qt paths
+        run: |
+          ls "$RUNNER_TEMP/Qt/$QT_VERSION"
+          echo "QT_IOS=$RUNNER_TEMP/Qt/$QT_VERSION/ios" >> "$GITHUB_ENV"
+          echo "QT_HOST=$RUNNER_TEMP/Qt/$QT_VERSION/macos" >> "$GITHUB_ENV"
+
+      # ── приложение ──
+      - name: Configure qtui (Xcode)
+        run: |
+          "$QT_IOS/bin/qt-cmake" -S src/qtui -B app -G Xcode \
+            -DQT_HOST_PATH="$QT_HOST" \
+            -DVISPL_CORE_PREBUILT="$GITHUB_WORKSPACE/core" \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=$IOS_MIN
+
+      - name: Build qtui (unsigned)
+        run: |
+          cmake --build app --config Release -- \
+            -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Pack .ipa
+        run: |
+          appdir=$(find app -type d -name 'vispl_qt.app' -path '*Release-iphoneos*' | head -1)
+          test -n "$appdir" || { echo "не нашёл vispl_qt.app"; find app -maxdepth 3 -name '*.app'; exit 1; }
+          echo "app: $appdir"
+          plutil -p "$appdir/Info.plist" | grep -E 'CFBundleIdentifier|MinimumOSVersion|CFBundleShortVersionString'
+          mkdir -p "$RUNNER_TEMP/pkg/Payload"
+          cp -R "$appdir" "$RUNNER_TEMP/pkg/Payload/"
+          (cd "$RUNNER_TEMP/pkg" && zip -qry com.arcwagner.visplqt.ipa Payload)
+          ls -lh "$RUNNER_TEMP/pkg/com.arcwagner.visplqt.ipa"
+
+      - name: Upload .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: vispl-qt-ios
+          path: ${{ runner.temp }}/pkg/com.arcwagner.visplqt.ipa
+          retention-days: 7
