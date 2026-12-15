@@ -13,9 +13,9 @@ on:
         type: string
         default: main
       runner:
-        description: 'Раннер (Qt 6.5.3 — лучше с Xcode 15)'
+        description: 'Раннер (macos-14 GitHub уже убрал)'
         type: string
-        default: macos-14
+        default: macos-latest
       xcode:
         description: 'Версия Xcode (папка /Applications/Xcode_<версия>.app; нет — остаётся по умолчанию)'
         type: string
