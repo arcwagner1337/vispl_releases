@@ -124,6 +124,8 @@ jobs:
           test -n "$appdir" || { echo "не нашёл vispl_qt.app"; find app -maxdepth 3 -name '*.app'; exit 1; }
           echo "app: $appdir"
           plutil -p "$appdir/Info.plist" | grep -E 'CFBundleIdentifier|MinimumOSVersion|CFBundleShortVersionString'
+          # [ТЕСТ qt-ios-фон] фоновый звук дописан (qtui/ios/bg-audio.sh)?
+          plutil -p "$appdir/Info.plist" | grep -A2 UIBackgroundModes || echo "::warning::нет UIBackgroundModes — фон работать не будет"
           mkdir -p "$RUNNER_TEMP/pkg/Payload"
           cp -R "$appdir" "$RUNNER_TEMP/pkg/Payload/"
           (cd "$RUNNER_TEMP/pkg" && zip -qry com.arcwagner.visplqt.ipa Payload)
