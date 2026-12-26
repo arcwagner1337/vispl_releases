@@ -20,17 +20,26 @@ on:
         description: 'Версия Xcode (папка /Applications/Xcode_<версия>.app; нет — остаётся по умолчанию)'
         type: string
         default: '15.4'
+      # [ТЕСТ qt-админ-сборка] «Vispl Admin»: bundle id com.arcwagner.visplqt.admin, ipa — под ним же.
+      admin:
+        description: 'Админ-сборка (Vispl Admin, ставится рядом с обычной)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-qt-build
+  # [ТЕСТ qt-админ-сборка] обычная и админская друг друга не отменяют. Было: group: ios-qt-build
+  group: ios-qt-build-${{ inputs.admin && 'admin' || 'main' }}
   cancel-in-progress: true
 
 env:
   QT_VERSION: 6.5.3
   IOS_MIN: '15.0'
+  # [ТЕСТ qt-админ-сборка] Файл ipa = bundle id (для SideStore).
+  IPA: ${{ inputs.admin && 'com.arcwagner.visplqt.admin' || 'com.arcwagner.visplqt' }}
+  ADMIN_FLAG: ${{ inputs.admin && 'ON' || 'OFF' }}
 
 jobs:
   build:
@@ -111,7 +120,8 @@ jobs:
             -DQT_HOST_PATH="$QT_HOST" \
             -DVISPL_CORE_PREBUILT="$GITHUB_WORKSPACE/core" \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=$IOS_MIN
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=$IOS_MIN \
+            -DVISPL_ADMIN=$ADMIN_FLAG
 
       - name: Build qtui (unsigned)
         run: |
@@ -128,12 +138,12 @@ jobs:
           plutil -p "$appdir/Info.plist" | grep -A2 UIBackgroundModes || echo "::warning::нет UIBackgroundModes — фон работать не будет"
           mkdir -p "$RUNNER_TEMP/pkg/Payload"
           cp -R "$appdir" "$RUNNER_TEMP/pkg/Payload/"
-          (cd "$RUNNER_TEMP/pkg" && zip -qry com.arcwagner.visplqt.ipa Payload)
-          ls -lh "$RUNNER_TEMP/pkg/com.arcwagner.visplqt.ipa"
+          (cd "$RUNNER_TEMP/pkg" && zip -qry "$IPA.ipa" Payload)
+          ls -lh "$RUNNER_TEMP/pkg/$IPA.ipa"
 
       - name: Upload .ipa
         uses: actions/upload-artifact@v4
         with:
-          name: vispl-qt-ios
-          path: ${{ runner.temp }}/pkg/com.arcwagner.visplqt.ipa
+          name: ${{ inputs.admin && 'vispl-qt-ios-admin' || 'vispl-qt-ios' }}
+          path: ${{ runner.temp }}/pkg/${{ env.IPA }}.ipa
           retention-days: 7
