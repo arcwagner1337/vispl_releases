@@ -42,7 +42,7 @@
    <!-- [ТЕСТ] Проверить: обязателен ли iTunes именно с сайта Apple (не из Microsoft Store) для iloader. -->
 2. Скачайте iloader со страницы [Releases на GitHub](https://github.com/nab138/iloader/releases/latest). Для Windows это файл `.exe` или `.msi`.
    > Скачивайте именно с GitHub: кнопка на сайте iloader ведёт на страницу с подпиской.
-3. Скачайте наш SideStore: [`SideStore.ipa`](https://github.com/arcwagner1337/vispl_releases/releases/download/sidestore/SideStore.ipa).
+3. Скачайте наш SideStore: [`SideStore.ipa`](https://github.com/arcwagner1337/vispl_releases/releases/download/customSidestore/SideStore-0.7.0-fork+62964ae.mm0452ddd.ipa).
    <details>
    <summary>Почему не обычный SideStore?</summary>
    <br>
