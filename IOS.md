@@ -245,6 +245,16 @@ VISPL сам проверяет новые версии. Когда выйдет
 </details>
 
 <details>
+<summary>«Unable to access the shared App Group container»</summary>
+<br>
+
+SideStore переподписал другой инструмент, чаще всего Sideloadly (в том числе его автообновление), и подпись осталась без App Group. Перезапуск и **Retry** не помогут.
+
+1. Переустановите SideStore через iloader (шаг 1).
+2. Если пользуетесь Sideloadly, не ставьте через него SideStore и уберите SideStore из автообновления Sideloadly. VISPL через Sideloadly ставить можно.
+</details>
+
+<details>
 <summary>Сколько приложений можно поставить так?</summary>
 <br>
 

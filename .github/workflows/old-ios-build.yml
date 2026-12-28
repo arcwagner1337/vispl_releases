@@ -1,4 +1,4 @@
-name: iOS — сборка .ipa (без подписи)
+name: OLD iOS Tauri — сборка .ipa (без подписи)
 on:
   workflow_dispatch:
     inputs:

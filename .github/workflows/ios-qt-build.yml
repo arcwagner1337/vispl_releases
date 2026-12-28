@@ -2,7 +2,8 @@
 # Ядро (newServer, VISPL_EMBEDDED) собирается отдельно, Makefiles, теми же флагами, что было
 # у Tauri (src-tauri/build.rs → build_ios); потом qtui через Xcode линкуется с готовым ядром
 # (-DVISPL_CORE_PREBUILT). Файл ipa = bundle id (com.arcwagner.visplqt.ipa) — для SideStore.
-# Только артефакт сборки, в релизы не идёт.
+# [ТЕСТ qt-ios-релиз] С release_tag (не админ) — ipa кладётся в релиз этого репо + ios в latest.json.
+# Было: «Только артефакт сборки, в релизы не идёт.»
 name: iOS Qt — сборка .ipa (эксперимент, без подписи)
 
 on:
@@ -25,13 +26,21 @@ on:
         description: 'Админ-сборка (Vispl Admin, ставится рядом с обычной)'
         type: boolean
         default: false
+      # [ТЕСТ qt-ios-релиз] запускает release.sh/.ps1 --ios с тегом релиза
+      release_tag:
+        description: 'Положить ipa в релиз с этим тегом + ios в latest.json (пусто — только артефакт; админ-сборку не публикуем)'
+        type: string
+        default: ''
 
+# [ТЕСТ qt-ios-релиз] write — прикрепить ipa к релизу (release_tag). Было: contents: read
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   # [ТЕСТ qt-админ-сборка] обычная и админская друг друга не отменяют. Было: group: ios-qt-build
-  group: ios-qt-build-${{ inputs.admin && 'admin' || 'main' }}
+  # [ТЕСТ qt-ios-релиз] у релизной своя группа — ручной запуск её не отменит.
+  # Было: group: ios-qt-build-${{ inputs.admin && 'admin' || 'main' }}
+  group: ios-qt-build-${{ inputs.admin && 'admin' || (inputs.release_tag != '' && 'release' || 'main') }}
   cancel-in-progress: true
 
 env:
@@ -147,3 +156,39 @@ jobs:
           name: ${{ inputs.admin && 'vispl-qt-ios-admin' || 'vispl-qt-ios' }}
           path: ${{ runner.temp }}/pkg/${{ env.IPA }}.ipa
           retention-days: 7
+
+      # [ТЕСТ qt-ios-релиз] ipa → релиз release_tag, потом ios в latest.json (как в old-ios-build.yml).
+      # Пока ipa не лежит в релизе, ios в latest.json нет — приложение не предложит обновиться.
+      - name: Publish to release
+        if: inputs.release_tag != '' && !inputs.admin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          SRC: ${{ runner.temp }}/pkg/${{ env.IPA }}.ipa
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null || { echo "::error::релиза $TAG нет"; exit 1; }
+          # версия в ipa должна совпасть с тегом (защита от «собрал не тот коммит»)
+          unzip -p "$SRC" 'Payload/*.app/Info.plist' > "$RUNNER_TEMP/Info.plist"
+          VER=$(plutil -extract CFBundleShortVersionString raw -o - "$RUNNER_TEMP/Info.plist")
+          [ "$VER" = "${TAG#v}" ] || { echo "::error::версия в ipa ($VER) не совпадает с тегом $TAG — подними version.json"; exit 1; }
+          gh release upload "$TAG" "$SRC" --clobber -R "$GITHUB_REPOSITORY"
+          echo "$IPA.ipa → релиз $TAG"
+          mkdir -p "$RUNNER_TEMP/latest"
+          if gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p latest.json -D "$RUNNER_TEMP/latest"; then
+            SHA=$(shasum -a 256 "$SRC" | cut -d' ' -f1)
+            SIZE=$(stat -f%z "$SRC")
+            URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$IPA.ipa"
+            jq --arg url "$URL" --arg sha "$SHA" --argjson size "$SIZE" \
+              '.ios = {url: $url, sha256: $sha, size: $size}' \
+              "$RUNNER_TEMP/latest/latest.json" > "$RUNNER_TEMP/latest/new.json"
+            mv "$RUNNER_TEMP/latest/new.json" "$RUNNER_TEMP/latest/latest.json"
+            cat "$RUNNER_TEMP/latest/latest.json"
+            gh release upload "$TAG" "$RUNNER_TEMP/latest/latest.json" --clobber -R "$GITHUB_REPOSITORY"
+            echo "latest.json: + ios"
+          else
+            echo "::warning::в релизе $TAG нет latest.json — ios не дописан, обновлялка на iOS этот релиз не увидит"
+          fi
+
+      - name: release_tag ignored
+        if: inputs.release_tag != '' && inputs.admin
+        run: echo "::warning::release_tag задан, но это админ-сборка — в релиз не кладу"
