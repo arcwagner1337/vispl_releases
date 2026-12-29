@@ -124,6 +124,10 @@ jobs:
 
       # ── приложение ──
       - name: Configure qtui (Xcode)
+        # [ТЕСТ qt-обновлялка] Адрес морды для плашки обновления — переменная репо
+        # (Settings → Secrets and variables → Actions → Variables). Нет — плашка без кнопки.
+        env:
+          VISPL_SIGNER_URL: ${{ vars.VISPL_SIGNER_URL }}
         run: |
           "$QT_IOS/bin/qt-cmake" -S src/qtui -B app -G Xcode \
             -DQT_HOST_PATH="$QT_HOST" \
